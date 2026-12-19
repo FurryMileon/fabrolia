@@ -1,0 +1,118 @@
+{
+  "repository": "DUzzL/fabrolia",
+  "pull_request": 11,
+  "base": {
+    "commit": "e9278d9be948d1d94e48facfa2e382201bfdf577",
+    "jar_sha256": "82a733605309eb079ded68dd1ead47052cd79855a2193e0d7dd3f50bd2cfa65f"
+  },
+  "candidate": {
+    "runtime_commit": "d38994c5542308c7f427361ff36d5d9883337bef",
+    "test_only_followup": "394dcf862a62557f3a147aadc4bb13d3083ba4a9",
+    "jar_sha256": "28a23934ac072e61b1961bf0052669cdf884e1bb0568f82ef2c1343768cf6961"
+  },
+  "local_comparison_builds": {
+    "before_push_changes": "0739f9a45cb11f80d7acd14e6144b6815b3c9e3c48a8da9c390b8f7559bab717",
+    "before_key_reuse_and_capacity_prediction": "21bb05a86e97da93f050199ecabadda49411d744409aaaf7083e3a362ca6b1c6"
+  },
+  "system": {
+    "minecraft": "26.4",
+    "java": "Temurin 25.0.5.1",
+    "cpu": "AMD Ryzen 9 7950X3D",
+    "affinity": "0-7",
+    "region_workers": 7,
+    "heap": "-Xms2G -Xmx6G",
+    "gc": "ZGC",
+    "simulation_distance": 4,
+    "view_distance": 4
+  },
+  "islands": {
+    "harness": "Local server with Fabric API and Carpet players. Each JVM ran both tick-rate settings. 40 of 50 players walked across chunk boundaries. 10 bases with 100 cows each.",
+    "layouts": {
+      "chain": "one island, 256 blocks between bases",
+      "apart": "ten islands, 896 blocks between bases"
+    },
+    "warmup_seconds": {
+      "20": 6,
+      "300": 4
+    },
+    "sample_seconds": 8,
+    "player_ticks_per_s": "Mean actual ticks per walking player, not main-loop frequency.",
+    "cpu_ms_per_simulation_tick": "Process CPU time divided by wall time, multiplied by 1000 and divided by the mean walker tick rate.",
+    "main_p99_ms": "Nearest-rank p99 of MinecraftServer tick times for each run, not p99 of player tick duration.",
+    "build_inputs": {
+      "chain": {
+        "rozbbench.jar": "24fd6faeb84afd7658b4c971d1242b689f3a4dcaf6f27a308f9cbb78593fc7c6",
+        "fabric-carpet-26.4+v261209.jar": "fee2a4e4671e6eb259698990bb52aa86ff0c9add2416f842146c9b6b595a79ba",
+        "fabric-api-0.169.3+26.4.jar": "53b9c4db99453483854381d6147f1ae4865aed50c348a38c3108765e04cdf926",
+        "anchors.json": "178fee1d2366b20f1d5c94a3dda262941243baf71559b7518001f6402667f80f",
+        "cows.json": "914a012531fc5ca1e1c2091c8720b3baf78333f3f6a0afa4f3bea856e2499c66",
+        "scenario.py": "d0763b61acaba3a0cd8d2a01728a26ce2388282ee5842aac3ccf7922391f7056",
+        "Bench.java": "dd06d08a9cb346516790489f91ab20314c936e7a3eb4b7640862460b0a2a3fd9",
+        "Hooks.java": "07c2d7f252a66f948c0369bc83082288fea28c065eb2ad1e531bd58abc45adfc",
+        "Walking.java": "2542b1533e3a1097c40a9bba1edd104edbf22d652f287362a54bf7300b852feb"
+      },
+      "apart": {
+        "rozbbench.jar": "24fd6faeb84afd7658b4c971d1242b689f3a4dcaf6f27a308f9cbb78593fc7c6",
+        "fabric-carpet-26.4+v261209.jar": "fee2a4e4671e6eb259698990bb52aa86ff0c9add2416f842146c9b6b595a79ba",
+        "fabric-api-0.169.3+26.4.jar": "53b9c4db99453483854381d6147f1ae4865aed50c348a38c3108765e04cdf926",
+        "anchors.json": "8a331b0e2795f098d7fc77e23f204f949b6e59539322770524937d0664f4b7ee",
+        "cows.json": "2f812e41b22a6e40871fed37b4ac0256a7f811116e37ee73ecd790c6da4f6c63",
+        "scenario.py": "d0763b61acaba3a0cd8d2a01728a26ce2388282ee5842aac3ccf7922391f7056",
+        "Bench.java": "dd06d08a9cb346516790489f91ab20314c936e7a3eb4b7640862460b0a2a3fd9",
+        "Hooks.java": "07c2d7f252a66f948c0369bc83082288fea28c065eb2ad1e531bd58abc45adfc",
+        "Walking.java": "2542b1533e3a1097c40a9bba1edd104edbf22d652f287362a54bf7300b852feb"
+      }
+    }
+  },
+  "contacts": {
+    "layouts": {
+      "spread": "256 groups on four levels of a single section; each group has 13 or 14 villagers.",
+      "chain": "A pushes B into overlap with C across a cell boundary.",
+      "overlap": "The same initial box for all villagers."
+    },
+    "timings": "Two JVMs per build and layout in ABBA order. Average across the two sums over all nine native steps. query_ms is part of pushEntities_ms. No per-pair instrumentation in time measurements.",
+    "workloads": {
+      "live": "Normal villager tick including movement and AI with controlled seeds.",
+      "push-only": "Calls native pushEntities in place of the villager tick at its actual visit. Other actors tick normally."
+    },
+    "audit": "Ordered results are logged as big-endian int32 (step, source, target count, ordered target ordinals). Each observed doPush is checked against the corresponding target. Controls use Fabric API and Carpet without Fabrolia.",
+    "profiling": "One separate 9-step JFR recording per build. Sum of jdk.ObjectAllocationSample.weight on region worker threads; not a live heap measure.",
+    "explicit_gc": "Only the placement control invokes GC.run once per JVM after spawning, before stepping. No forced collection inside the measured steps or mod."
+  },
+  "local_checks": {
+    "server": "Twelve local scenarios for vanilla, Fabric API, stack and Polymer. Stack includes Lithium, C2ME and Per Player Spawns.",
+    "clients": [
+      {
+        "profile": "ci-combined",
+        "extra": 131,
+        "options": [],
+        "receipt": {
+          "clientTicks": 40,
+          "serverTicksWithPlayer": 40,
+          "loadedChunk": [
+            5,
+            -5
+          ],
+          "islandSpawnBeforeMainSimulation": null
+        }
+      },
+      {
+        "profile": "extended",
+        "extra": 177,
+        "options": [
+          "--hold-main-chunk-simulation",
+          "--disable-vmp-tracking"
+        ],
+        "receipt": {
+          "clientTicks": 47,
+          "serverTicksWithPlayer": 41,
+          "loadedChunk": [
+            5,
+            -5
+          ],
+          "islandSpawnBeforeMainSimulation": true
+        }
+      }
+    ]
+  }
+}

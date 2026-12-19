@@ -1,0 +1,8 @@
+profile,workload,layout,villagers,steps,push_masks,push_mask_queries,candidate_visits_skipped,exact_calls_to_doPush,cramming_draws,cramming_accepted,worker_mask_words,ordered_results_sha256,matches_control
+Fabric,live,chain,512,3,3,1533,768323,2608,0,0,12,2f58f00b6e4303d97f9235e15621c40e23a2c5598689ded8b906859131339b51,True
+Lithium 0.27.0,live,chain,512,3,3,1533,768323,2608,0,0,12,2f58f00b6e4303d97f9235e15621c40e23a2c5598689ded8b906859131339b51,True
+Fabric,live,overlap,3500,1,0,0,0,12246500,3500,907,42,23c90c0bca21672dfc0b14fba07ee4e4cea2901101f7f40e34d18e157b56ddd1,True
+Fabric,push-only,overlap,3500,1,0,0,0,12246500,3500,848,42,23c90c0bca21672dfc0b14fba07ee4e4cea2901101f7f40e34d18e157b56ddd1,True
+Fabric,push-only,spread,3500,1,1,3499,12055041,44408,0,0,42,1751c252f4f9974cb313030199d8ee5704baea47b49fa092c302c30a6dfbb935,True
+Lithium 0.27.0,push-only,overlap,3500,1,0,0,0,12246500,3500,848,42,23c90c0bca21672dfc0b14fba07ee4e4cea2901101f7f40e34d18e157b56ddd1,True
+Lithium 0.27.0,push-only,spread,3500,1,1,3499,12055041,44408,0,0,42,1751c252f4f9974cb313030199d8ee5704baea47b49fa092c302c30a6dfbb935,True
