@@ -172,7 +172,8 @@ public final class OrderIds {
         private LevelState(int dimension, ServerLevel level, OrderIdResolver.LevelToken token) {
             this.dimension = dimension;
             this.token = token;
-            detector = SLOT_DETECTORS && !((EnvironmentAccess) level.environmentAttributes())
+            detector = SLOT_DETECTORS && level.dimensionType().hasSkyLight()
+                    && !((EnvironmentAccess) level.environmentAttributes())
                     .fabrolia$isOrderAttributePositional(EnvironmentAttributes.SUN_ANGLE)
                     ? new DetectorOrderClock() : null;
         }
@@ -705,7 +706,7 @@ public final class OrderIds {
         // With no positional layer, the sampler ignores the location and
         // uses the same dimension/time inputs as the vanilla positional call.
         float angle = environment.getValue(EnvironmentAttributes.SUN_ANGLE, (Vec3) null, null);
-        var inputs = new DetectorOrderClock.Sample(level.getDefaultClockTime(), angle, darkness);
+        var inputs = clock.inputs(level.getDefaultClockTime(), angle, darkness);
         if (MainClock.ENABLED) {
             // Islands read the epoch of their unit's game tick (detectorEpoch). Main publishes a tick's
             // inputs here, before it publishes the tick to the islands (LandingGate.levelPublished).
@@ -730,6 +731,19 @@ public final class OrderIds {
         return ((LevelAccess) level).fabrolia$levelOrder().detector.sample(epoch);
     }
 
+    public static DetectorOrderClock.Pulse detectorPulse(ServerLevel level, long epoch) {
+        return ((LevelAccess) level).fabrolia$levelOrder().detector.pulse(epoch);
+    }
+
+    /** A newly placed detector hasn't missed a previous edge. Never deliver one retroactively. */
+    public static boolean firstDetectorDue(ServerLevel level) {
+        IslandState state = state(currentIsland(level));
+        if (MainClock.ENABLED) return state.unitTick % 20 == 0;
+        var clock = ((LevelAccess) level).fabrolia$levelOrder().detector;
+        long slot = state.unit.slot;
+        return clock.epochAt(slot) != clock.epochAt(slot - 1);
+    }
+
     public static DetectorScope enterDetector(DetectorScope scope) {
         Execution execution = execution();
         var previous = execution.detector;
@@ -737,9 +751,8 @@ public final class OrderIds {
         return previous;
     }
 
-    public static DetectorOrderClock.Sample currentDetector(EnvironmentAttributeSystem environment, BlockPos pos) {
+    public static DetectorScope currentDetector(EnvironmentAttributeSystem environment, BlockPos pos) {
         DetectorScope scope = execution().detector;
-        return scope != null && scope.environment == environment && scope.pos.equals(pos)
-                ? scope.sample : null;
+        return scope != null && scope.environment == environment && scope.pos.equals(pos) ? scope : null;
     }
 }

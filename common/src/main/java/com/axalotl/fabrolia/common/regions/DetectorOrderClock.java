@@ -1,5 +1,7 @@
 package com.axalotl.fabrolia.common.regions;
 
+import net.minecraft.util.Mth;
+
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
@@ -11,12 +13,67 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  */
 public final class DetectorOrderClock {
     private static final int HISTORY = 8;
-    private final AtomicReferenceArray<EpochSample> history = new AtomicReferenceArray<>(HISTORY);
+    private final AtomicReferenceArray<Pulse> history = new AtomicReferenceArray<>(HISTORY);
     private volatile Live live;
 
     public record Sample(long dayTime, float sunAngle, int skyDarken) {}
     private record Live(long epoch, long phase, Sample sample) {}
-    private record EpochSample(long epoch, Sample sample) {}
+
+    private volatile Pulse lastLit;
+
+    /** Main still samples every frame for early readers, including when no detector
+     * has ticked yet. A stopped calendar need not allocate a new snapshot. */
+    Sample inputs(long dayTime, float angle, int darkness) {
+        Live previous = live;
+        if (previous != null) {
+            Sample s = previous.sample;
+            if (s.dayTime == dayTime && s.sunAngle == angle && s.skyDarken == darkness) return s;
+        }
+        return new Sample(dayTime, angle, darkness);
+    }
+
+    /** Sealing captures only the inputs. Only an illuminated, non-inverted
+     * detector needs the angle response. The local sky value is never cached. */
+    public final class Pulse {
+        private final long epoch;
+        private final Sample sample;
+        // The low nibble (zero light) is always zero, so -1 is never a result.
+        private volatile long normal = -1;
+
+        private Pulse(long epoch, Sample sample) {
+            this.epoch = epoch;
+            this.sample = sample;
+        }
+
+        public int power(int skyLight, boolean inverted) {
+            int effective = Math.clamp(skyLight - sample.skyDarken, 0, 15);
+            if (inverted) return 15 - effective;
+            if (effective == 0) return 0;
+            long curve = normal;
+            if (curve == -1) curve = resolve();
+            return (int) (curve >>> (effective * 4)) & 15;
+        }
+
+        private long resolve() {
+            // Readers may race on the first use. Each computes the same word;
+            // publish it before advertising this pulse to later epochs.
+            Pulse prior = lastLit;
+            if (prior != null && prior.sample.sunAngle == sample.sunAngle) return normal = prior.normal;
+            float angle = sample.sunAngle * Mth.DEG_TO_RAD;
+            float target = angle < (float) Math.PI ? 0.0F : (float) (Math.PI * 2.0);
+            float scale = Mth.cos(angle + (target - angle) * 0.2F);
+            long curve = 0;
+            if (scale > 0) {
+                for (int light = 1; light <= 15; light++) {
+                    int power = Math.round(light * scale);
+                    curve |= (long) power << (4 * light);
+                }
+            }
+            normal = curve;
+            lastLit = this;
+            return curve;
+        }
+    }
 
     static long epoch(long slot) {
         return Math.floorDiv(slot, 20L);
@@ -65,6 +122,7 @@ public final class DetectorOrderClock {
         // 20. On a slow Main, the same cadence continues for islands that keep advancing.
         long phase = previous == null ? Math.floorMod(slotGameTime - frameSlot, 20L) : previous.phase;
         long current = epoch(wallSlot + phase);
+        if (previous != null && current == previous.epoch && previous.sample == inputs) return;
         if (previous == null) {
             store(current, inputs);
         } else if (current > previous.epoch) {
@@ -81,8 +139,9 @@ public final class DetectorOrderClock {
     /** Main only. Keeps an epoch an early island sealed, and never replaces a later epoch. */
     private void store(long epoch, Sample sample) {
         int index = (int) epoch & (HISTORY - 1);
-        var stored = new EpochSample(epoch, sample);
-        EpochSample entry = history.get(index);
+        Pulse entry = history.get(index);
+        if (entry != null && entry.epoch >= epoch) return;
+        var stored = new Pulse(epoch, sample);
         // A failed exchange means an island sealed this index meanwhile; reread it.
         while ((entry == null || entry.epoch < epoch) && !history.compareAndSet(index, entry, stored)) {
             entry = history.get(index);
@@ -90,20 +149,26 @@ public final class DetectorOrderClock {
     }
 
     Sample sample(long epoch) {
+        Pulse boundary = pulse(epoch);
+        return boundary == null ? null : boundary.sample;
+    }
+
+    Pulse pulse(long epoch) {
         Live current = live;
         if (current == null) return null;
         int index = (int) epoch & (HISTORY - 1);
-        EpochSample entry = history.get(index);
-        if (entry != null && entry.epoch == epoch) return entry.sample;
+        Pulse entry = history.get(index);
+        if (entry != null && entry.epoch == epoch) return entry;
         if (epoch <= current.epoch) return null;
         // A later epoch at this index is a leading island's seal: keep it. This epoch's entry is
         // beyond the retained history, so a lagging reader uses the live input unsealed.
-        if (entry != null && entry.epoch > epoch) return current.sample;
+        Pulse early = new Pulse(epoch, current.sample);
+        if (entry != null && entry.epoch > epoch) return early;
         // Main has not crossed into this epoch: seal it with the live input. One attempt; whoever
         // won (Main's store or another island's seal) is read back, never waited for.
-        if (history.compareAndSet(index, entry, new EpochSample(epoch, current.sample))) return current.sample;
+        if (history.compareAndSet(index, entry, early)) return early;
         entry = history.get(index);
-        return entry != null && entry.epoch == epoch ? entry.sample : current.sample;
+        return entry != null && entry.epoch == epoch ? entry : early;
     }
 
     public static long memo(long epoch) {

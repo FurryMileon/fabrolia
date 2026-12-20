@@ -6,6 +6,91 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DetectorOrderClockTest {
     @Test
+    void frozenNoonStillRespondsToEveryLocalSkyLevelAndInversion() {
+        var clock = new DetectorOrderClock();
+        clock.publishGameTick(20, new DetectorOrderClock.Sample(6000, 0f, 0));
+        var noon = clock.pulse(1);
+        for (int sky = 0; sky <= 15; sky++) {
+            assertEquals(sky, noon.power(sky, false));
+            assertEquals(15 - sky, noon.power(sky, true));
+        }
+        clock.publishGameTick(40, new DetectorOrderClock.Sample(6000, 0f, 7));
+        assertEquals(8, clock.pulse(2).power(15, false));
+        assertEquals(7, clock.pulse(2).power(15, true));
+        assertEquals(15, clock.pulse(2).power(6, true));
+        assertEquals(15, clock.pulse(1).power(15, false), "late island still sees clear noon");
+        clock.publishGameTick(60, new DetectorOrderClock.Sample(18000, 180f, 11));
+        assertEquals(0, clock.pulse(3).power(15, false));
+        assertEquals(11, clock.pulse(3).power(15, true), "inversion is independent of the sun angle");
+    }
+
+    @Test
+    void risingAndSettingSunUseTheSameVanillaRoundingAndRetainTheFirstRead() {
+        var clock = new DetectorOrderClock();
+        clock.publishGameTick(19, new DetectorOrderClock.Sample(0, 60f, 0));
+        var early = clock.pulse(1);
+        clock.publishGameTick(20, new DetectorOrderClock.Sample(1, 0f, 0));
+        clock.publishGameTick(40, new DetectorOrderClock.Sample(2, 300f, 0));
+        // Both angles are pulled 20% towards noon. 15 cos(48 degrees) rounds to 10.
+        assertEquals(10, early.power(15, false));
+        assertEquals(10, clock.pulse(1).power(15, false));
+        assertEquals(10, clock.pulse(2).power(15, false));
+        assertEquals(5, clock.pulse(2).power(8, false));
+        assertEquals(7, clock.pulse(2).power(8, true));
+    }
+
+    @Test
+    void lateFirstLightDoesNotUseAnotherEpochsAngleOrDarkness() {
+        var clock = new DetectorOrderClock();
+        clock.publishGameTick(0, clock.inputs(6000, 0f, 1));
+        var old = clock.pulse(0);
+        assertEquals(0, old.power(1, false));
+        assertEquals(1, old.power(15, true));
+        clock.publishGameTick(20, clock.inputs(18000, 180f, 11));
+        var night = clock.pulse(1);
+        assertEquals(0, night.power(15, false));
+        assertEquals(14, old.power(15, false));
+        clock.publishGameTick(40, clock.inputs(6000, 0f, 7));
+        assertEquals(8, clock.pulse(2).power(15, false));
+        assertEquals(14, old.power(15, false));
+        assertEquals(0, night.power(15, false));
+    }
+
+    @Test
+    void parallelIslandsUseTheirOwnSealedSunWithChangingLocalLight() throws Exception {
+        var clock = new DetectorOrderClock();
+        int[] angles = {0, 60, 180, 300};
+        for (int i = 0; i < angles.length; i++) {
+            clock.publishGameTick(20L * i, clock.inputs(20L * i, angles[i], i));
+        }
+        var start = new java.util.concurrent.CyclicBarrier(4);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var readers = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int i = 0; i < 4; i++) {
+                int owner = i;
+                readers.add(pool.submit(() -> {
+                    start.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                    for (int j = 0; j < 256; j++) {
+                        int epoch = (owner + j) % 4;
+                        int sky = (j / 4) % 16;
+                        int light = Math.max(0, sky - epoch);
+                        int expected = switch (epoch) {
+                            case 0 -> light;
+                            case 2 -> 0;
+                            default -> (int) Math.round(light * Math.cos(Math.toRadians(48)));
+                        };
+                        var pulse = clock.pulse(epoch);
+                        assertEquals(expected, pulse.power(sky, false));
+                        assertEquals(15 - light, pulse.power(sky, true));
+                    }
+                    return null;
+                }));
+            }
+            for (var reader : readers) reader.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     void steadyFramesUseVanillaGameTimeModuloTwenty() {
         var clock = new DetectorOrderClock();
         var sample = new DetectorOrderClock.Sample(0, 0f, 0);

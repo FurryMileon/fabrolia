@@ -32,6 +32,7 @@ public final class ProximityRosterTransform implements IExtension {
     private static final ProximityRosterTransform INSTANCE = new ProximityRosterTransform();
     private static volatile boolean registered;
     private static volatile boolean sawNativeMixin, sawForeignMixin;
+    private static volatile boolean detectorOrder, detectorGate, foreignDetector;
 
     private ProximityRosterTransform() {}
 
@@ -72,8 +73,19 @@ public final class ProximityRosterTransform implements IExtension {
                 || type == ExtensionClassExporter.class;
     }
 
+    public static boolean nativeDaylightDetector() {
+        return detectorOrder && detectorGate && !foreignDetector;
+    }
+
     /** MixinSquared visits the actual target list before preApply, including late plugin-supplied mixins. */
     public static void observeTargets(List<String> targets, String mixin) {
+        if (targets.contains("net.minecraft.world.level.block.DaylightDetectorBlock")) {
+            switch (mixin) {
+                case "com.axalotl.fabrolia.common.mixin.orderid.DaylightOrderMixin" -> detectorOrder = true;
+                case "com.axalotl.fabrolia.common.mixin.world.DaylightDetectorBlockMixin" -> detectorGate = true;
+                default -> foreignDetector = true;
+            }
+        }
         if (!targets.contains(MAP)) return;
         if (mixin.equals("com.axalotl.fabrolia.common.mixin.server.PlayerMapMixin")) sawNativeMixin = true;
         else sawForeignMixin = true;

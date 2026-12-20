@@ -1,5 +1,6 @@
 package com.axalotl.fabrolia.common.mixin.world;
 
+import com.axalotl.fabrolia.common.regions.OrderIds;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.world.level.Level;
@@ -39,15 +40,24 @@ public abstract class DaylightDetectorBlockMixin {
         if (!(level instanceof net.minecraft.server.level.ServerLevel sl)) {
             return original.call(level); // client-side ticker: vanilla gate
         }
+        // The owner already claimed this edge. Don't temporarily overwrite its
+        // memo with a wall epoch while a foreign detector hook can re-enter.
+        if (OrderIds.ENABLED) {
+            var scope = OrderIds.currentDetector(sl.environmentAttributes(), pos);
+            if (scope != null) return scope.sample() == null ? 1L : 0L;
+        }
         // wallTime unwraps DerivedLevelData, so NETHER/END detectors get the
         // wall-epoch reference too (the earlier RawGameTime-instanceof
         // fallback silently left them on the island clock).
-        long epoch = Math.floorDiv(com.axalotl.fabrolia.common.regions.IslandClock.wallTime(sl), 20L);
+        long time = com.axalotl.fabrolia.common.regions.IslandClock.wallTime(sl);
+        long epoch = Math.floorDiv(time, 20L);
         var holder = (com.axalotl.fabrolia.common.regions.DetectorEpochHolder) be;
-        if (holder.fabrolia$lastDetectorEpoch() == epoch) {
+        long last = holder.fabrolia$lastDetectorEpoch();
+        if (last == epoch) {
             return 1L; // not due: 1 % 20 != 0 -> vanilla gate skips
         }
         holder.fabrolia$setDetectorEpoch(epoch);
+        if (last == Long.MIN_VALUE && time % 20 != 0) return 1L;
         return 0L; // due: 0 % 20 == 0 -> vanilla gate fires updateSignalStrength
     }
 

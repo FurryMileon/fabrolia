@@ -3,7 +3,7 @@ package com.axalotl.fabrolia.common.mixin.orderid;
 import com.axalotl.fabrolia.common.regions.DetectorEpochHolder;
 import com.axalotl.fabrolia.common.regions.DetectorOrderClock;
 import com.axalotl.fabrolia.common.regions.OrderIds;
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.axalotl.fabrolia.common.utils.ProximityRosterTransform;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -33,35 +33,50 @@ abstract class DaylightOrderMixin {
 
         DetectorEpochHolder holder = (DetectorEpochHolder) detector;
         long memo = DetectorOrderClock.memo(epoch);
-        if (holder.fabrolia$lastDetectorEpoch() == memo) return;
-        var sample = OrderIds.detectorSample((ServerLevel) level, epoch);
-        if (sample == null) {
-            original.call(level, pos, state, detector);
+        long last = holder.fabrolia$lastDetectorEpoch();
+        if (ProximityRosterTransform.nativeDaylightDetector()
+                && state.getBlock().getClass() == DaylightDetectorBlock.class) {
+            if (last == memo) return;
+            var pulse = OrderIds.detectorPulse((ServerLevel) level, epoch);
+            if (pulse == null) {
+                original.call(level, pos, state, detector);
+                return;
+            }
+            holder.fabrolia$setDetectorEpoch(memo);
+            if (last == Long.MIN_VALUE && !OrderIds.firstDetectorDue((ServerLevel) level)) return;
+            int sky = level.getBrightness(LightLayer.SKY, pos);
+            int power = pulse.power(sky, state.getValue(DaylightDetectorBlock.INVERTED));
+            if (state.getValue(DaylightDetectorBlock.POWER) != power) {
+                level.setBlockAndUpdate(pos, state.setValue(DaylightDetectorBlock.POWER, power));
+            }
             return;
+        }
+        // A foreign hook still sees tickEntity on every visit. A null sample in
+        // an active scope suppresses only the vanilla 20-tick refresh.
+        DetectorOrderClock.Sample sample = null;
+        if (last != memo) {
+            sample = OrderIds.detectorSample((ServerLevel) level, epoch);
+            if (sample == null) {
+                original.call(level, pos, state, detector);
+                return;
+            }
+            holder.fabrolia$setDetectorEpoch(memo);
+            if (last == Long.MIN_VALUE && !OrderIds.firstDetectorDue((ServerLevel) level)) sample = null;
         }
         var previous = OrderIds.enterDetector(new OrderIds.DetectorScope(level.environmentAttributes(), pos, sample));
         try {
             original.call(level, pos, state, detector);
         } finally {
-            holder.fabrolia$setDetectorEpoch(memo);
             OrderIds.enterDetector(previous);
         }
-    }
-
-    @ModifyExpressionValue(method = "tickEntity", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/level/Level;getGameTime()J"), require = 1, allow = 1)
-    private static long fabrolia$applyOrderEpochGate(long baselineGate, Level level, BlockPos pos) {
-        // Keep the native tickEntity update call so observers of that call
-        // still see every scheduled detector sample.
-        return OrderIds.currentDetector(level.environmentAttributes(), pos) == null ? baselineGate : 0L;
     }
 
     @WrapOperation(method = "updateSignalStrength", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/Level;getEffectiveSkyBrightness(Lnet/minecraft/core/BlockPos;)I"))
     private static int fabrolia$snapshotSky(Level level, BlockPos pos, Operation<Integer> original) {
-        var sample = OrderIds.currentDetector(level.environmentAttributes(), pos);
-        return sample == null ? original.call(level, pos)
-                : Math.max(level.getBrightness(LightLayer.SKY, pos) - sample.skyDarken(), 0);
+        var scope = OrderIds.currentDetector(level.environmentAttributes(), pos);
+        return scope == null || scope.sample() == null ? original.call(level, pos)
+                : Math.max(level.getBrightness(LightLayer.SKY, pos) - scope.sample().skyDarken(), 0);
     }
 
     @WrapOperation(method = "updateSignalStrength", at = @At(value = "INVOKE",
@@ -70,7 +85,8 @@ abstract class DaylightOrderMixin {
             EnvironmentAttribute<?> attribute, BlockPos pos, Operation<Object> original) {
         // Only the sun angle is sampled; any other attribute a mod reads here stays live.
         if (attribute != EnvironmentAttributes.SUN_ANGLE) return original.call(environment, attribute, pos);
-        var sample = OrderIds.currentDetector(environment, pos);
-        return sample == null ? original.call(environment, attribute, pos) : sample.sunAngle();
+        var scope = OrderIds.currentDetector(environment, pos);
+        return scope == null || scope.sample() == null ? original.call(environment, attribute, pos)
+                : scope.sample().sunAngle();
     }
 }

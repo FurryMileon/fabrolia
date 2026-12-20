@@ -176,9 +176,12 @@ unit, as before: `#tick` function roots, single-island Main claims, packets
 handled on Main, autosave, topology changes, command blocks routed to Main
 and player lifecycle fences.
 
-Island daylight detectors use the inputs of their shared 20-tick boundary:
-Main's inputs of the tick with world time divisible by 20, as in vanilla. An
-island reads them in its own unit of that tick, also while it runs behind Main.
+Island daylight detectors share the sun angle and weather at the 20-tick
+boundary. Each island reads its own sky light at the detector, even with the
+daylight cycle stopped. A roof can therefore change one station without
+affecting another. Torches emit block light, which vanilla detectors ignore.
+A newly placed detector waits for the next boundary; player inversion still
+updates it immediately. A lagging island reads the inputs for its own tick.
 Inside the boundary tick, work of different islands does not run in vanilla's
 order. An island that misses a boundary refreshes on its next unit. Detectors
 outside island units, dimensions with positional sun angles and islands without
