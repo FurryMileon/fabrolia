@@ -3623,6 +3623,12 @@ public final class AsyncIslandPlayerTicks {
                     } else {
                         noteConnSkipLocked(state, listener, body, phase);
                     }
+                } else if (!state.mainDisconnectPending && phase == IslandPlayerTurnSession.Phase.ISLAND_READY
+                        && owesTick(false, state.lastIslandTurnL, MainClock.tick())
+                        && PearlLandings.mayMove(player, state.listedIsland, MainClock.tick())) {
+                    // The remote hit can still move this turn to Main after the connection loop.
+                    // Keep its actual listener body for the existing handoff/late-skip ledger.
+                    noteConnSkipLocked(state, listener, body, phase);
                 } else if (ClockTrace.ENABLED) {
                     ClockTrace.listener(player, "islandOwned", String.valueOf(phase));
                 }

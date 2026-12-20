@@ -684,6 +684,8 @@ public final class IslandRegistry {
          * have run, published before the entity phase of that tick (PlayerTickOrder).
          */
         volatile long commandsDoneL = Long.MIN_VALUE;
+        /** A remote pearl ticked for a player here. A hint only; readers recheck the live owner. */
+        volatile long remotePearlThrough = Long.MIN_VALUE;
         /** FIX11 c3 (C): nanoTime of this island's last command-block run or escalated function pass (0 = never). */
         volatile long commandRunNanos;
         /**

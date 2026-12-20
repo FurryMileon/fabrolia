@@ -700,7 +700,8 @@ public final class PlayerTickOrder {
         if (!ENABLED || island == null) return;
         long l = island.logicalTick + 1;
         island.commandsDoneL = l;
-        if (OBSERVERS.isEmpty()) return;
+        var pearl = PearlLandings.pending(rs, island, l);
+        if (pearl == null && OBSERVERS.isEmpty()) return;
         long now = System.nanoTime();
         boolean players = hasPlayers(island);
         if (players && overtaken(island, l)) OVERTAKEN.increment();
@@ -713,7 +714,7 @@ public final class PlayerTickOrder {
         // starting the next. A later dimension cannot publish while we wait.
         boolean sameOrEarlier = observer || island.globalSprintRequest != null;
         PARK_CHECKS.increment();
-        if (!pending(island, l, now, sameOrEarlier, true)) return;
+        if (pearl == null && !pending(island, l, now, sameOrEarlier, true)) return;
         int cap = Math.max(0, RegionScheduler.workerCount() - 1);
         if (PARKED.incrementAndGet() > cap) {
             PARKED.decrementAndGet();
@@ -734,18 +735,32 @@ public final class PlayerTickOrder {
             // before the observers' commands); Main's claim spin runs the routed batch meanwhile.
             // FIX11 26.4 (item 2): it ends when the island has no player left to order (the last one
             // went to Main in a handoff: the park had no purpose and ran out its bound).
-            IslandCommands.UnitPark outcome = IslandCommands.parkUnitUntil(rs, island, () -> {
+            // Reuse the command park and its worker cap. Revisit the owner's
+            // pearl set only when a dependency actually completes.
+            var ready = new java.util.function.BooleanSupplier() {
+                private PearlLandings.Flight waiting = pearl;
+
+                @Override
+                public boolean getAsBoolean() {
+                    if (waiting != null && waiting.pending(rs, island, l) == null) {
+                        waiting = PearlLandings.pending(rs, island, l);
+                    }
+                    if (waiting == null) {
                         if (!pending(island, l, System.nanoTime(), sameOrEarlier, false)) return true;
-                        if (!hasPlayers(island)) {
-                            noPlayers[0] = true;
-                            return true;
-                        }
-                        if (ClockTrace.ENABLED && !sampled[0] && System.nanoTime() - now > WAIT_NANOS / 2) {
-                            sampled[0] = true;
-                            ClockTrace.mainStack("parkHalf", island, l);
-                        }
-                        return false;
-                    }, now + WAIT_NANOS, FRAMES, frameNanos, false, mainClaim, stalls);
+                    }
+                    if (!hasPlayers(island)) {
+                        noPlayers[0] = true;
+                        return true;
+                    }
+                    if (ClockTrace.ENABLED && !sampled[0] && System.nanoTime() - now > WAIT_NANOS / 2) {
+                        sampled[0] = true;
+                        ClockTrace.mainStack("parkHalf", island, l);
+                    }
+                    return false;
+                }
+            };
+            IslandCommands.UnitPark outcome = IslandCommands.parkUnitUntil(rs, island, ready,
+                    now + WAIT_NANOS, FRAMES, frameNanos, false, mainClaim, stalls);
             if (mainClaim[0]) PARK_MAIN_CLAIMS.increment();
             long waited = System.nanoTime() - now;
             PARK_NANOS.add(waited);

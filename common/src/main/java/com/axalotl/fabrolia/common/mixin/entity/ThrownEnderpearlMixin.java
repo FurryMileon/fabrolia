@@ -4,6 +4,7 @@ import com.axalotl.fabrolia.common.platform.PearlLanding;
 import com.axalotl.fabrolia.common.platform.PlatformUtils;
 import com.axalotl.fabrolia.common.regions.AsyncIslandPlayerTicks;
 import com.axalotl.fabrolia.common.regions.NetherPortalTransfers;
+import com.axalotl.fabrolia.common.regions.PearlLandings;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.world.phys.HitResult;
@@ -51,12 +52,24 @@ import org.spongepowered.asm.mixin.injection.At;
  * {@code isAcceptingMessages} admission check and the remainder of the vanilla
  * player branch (endermite roll, portal cooldown, teleport, damage, sound) is
  * re-run as a continuation on physical Main under the all-island fence. The
- * continuation re-validates the owner's listener and lifecycle before acting and
- * drops itself, as vanilla would, when they changed. Flight and stasis ticks retain
- * their existing island venue.
+ * exclusive coordinator waits at the hit; other workers retain the queued
+ * continuation. Both revalidate the owner's listener and lifecycle before
+ * acting. Flight and stasis ticks retain their existing island venue.
  */
 @Mixin(ThrownEnderpearl.class)
-public abstract class ThrownEnderpearlMixin implements NetherPortalTransfers.ResumingPearl {
+public abstract class ThrownEnderpearlMixin implements NetherPortalTransfers.ResumingPearl, PearlLandings.Tracked {
+    @Unique private volatile PearlLandings.Flight fabrolia$flight;
+
+    @Override
+    public PearlLandings.Flight fabrolia$flight() {
+        return fabrolia$flight;
+    }
+
+    @Override
+    public void fabrolia$setFlight(PearlLandings.Flight flight) {
+        fabrolia$flight = flight;
+    }
+
     @Unique
     private BlockPos fabrolia$netherEntry;
     @Unique
@@ -120,6 +133,10 @@ public abstract class ThrownEnderpearlMixin implements NetherPortalTransfers.Res
                     target = "Lnet/minecraft/world/entity/Entity;isAlive()Z"))
     private boolean fabrolia$ownerRemovalIsNotDeath(Entity owner, Operation<Boolean> original) {
         boolean vanillaAlive = original.call(owner);
+        if (vanillaAlive && owner instanceof ServerPlayer player
+                && ((ThrownEnderpearl) (Object) this).level() instanceof ServerLevel level) {
+            PearlLandings.observe(this, level, player);
+        }
         if (vanillaAlive
                 || !(Thread.currentThread() instanceof RegionWorkerThread)
                 || !(owner instanceof ServerPlayer player)) {
@@ -243,8 +260,8 @@ public abstract class ThrownEnderpearlMixin implements NetherPortalTransfers.Res
             }
             // The loader's landing hook at its vanilla position, before the
             // endermite: NeoForge's EntityTeleportEvent.EnderPearl may cancel,
-            // retarget or change the damage. Its pearl argument is already
-            // discarded here (vanilla discards it right after onHit).
+            // retarget or change the damage. The routed hit precedes discard;
+            // the queued fallback can still see an already discarded pearl.
             PearlLanding landing = PlatformUtils.onEnderPearlLand(
                     player, self, hitPosition, hitResult, teleportPos);
             if (landing.canceled()) {
@@ -280,7 +297,9 @@ public abstract class ThrownEnderpearlMixin implements NetherPortalTransfers.Res
             level.playSound(null, teleportPos.x, teleportPos.y, teleportPos.z,
                     SoundEvents.PLAYER_TELEPORT, SoundSource.PLAYERS);
         });
-        RegionScheduler.enqueueGlobalMainOnly(mainContinuation);
+        if (!PearlLandings.tryRoute(level, mainContinuation)) {
+            RegionScheduler.enqueueGlobalMainOnly(mainContinuation);
+        }
         return false;
     }
 

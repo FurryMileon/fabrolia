@@ -45,6 +45,37 @@ class PlayerTickOrderTest {
     }
 
     @Test
+    void remotePearlWaitEndsAtCompletionAndDoesNotFollowDormantOrRetiredSources() {
+        var owner = island(1, 99);
+        var source = island(2, 99);
+        var flight = new PearlLandings.Flight(source, 99);
+        assertSame(source, flight.pending(null, owner, 100));
+        assertNull(flight.pending(null, source, 100), "same island cannot wait for itself");
+        source.logicalTick = 100;
+        assertNull(flight.pending(null, owner, 100), "impact already resolved");
+        assertNull(flight.pending(null, owner, 101), "no fresh pearl observation");
+        var active = new PearlLandings.Flight(source, 100);
+        source.retired = true;
+        assertNull(active.pending(null, owner, 101));
+    }
+
+    @Test
+    void aPearlDoesNotMakePlayersWaitOnOneAnotherOrOnAClaimTheyHold() throws Exception {
+        var owner = island(1, 99);
+        var source = island(2, 99);
+        var flight = new PearlLandings.Flight(source, 99);
+        source.containerClaimSource = owner;
+        assertNull(flight.pending(null, owner, 100));
+        source.containerClaimSource = null;
+        source.statusClaimWanted = true;
+        assertNull(flight.pending(null, owner, 100), "only Main can release the source");
+        source.statusClaimWanted = false;
+        assertSame(source, flight.pending(null, owner, 100));
+        addPlayer(source);
+        assertNull(flight.pending(null, owner, 100), "reciprocal pearl owners must make progress");
+    }
+
+    @Test
     void playersWaitForTheObserversCommandPhasesOfTheirTick() throws Exception {
         IslandRegistry.PIsland players = island(1, 99);
         addPlayer(players);
