@@ -180,7 +180,13 @@ Island daylight detectors use the inputs of their shared 20-tick boundary:
 Main's inputs of the tick with world time divisible by 20, as in vanilla. An
 island reads them in its own unit of that tick, also while it runs behind Main.
 Inside the boundary tick, work of different islands does not run in vanilla's
-order. An island that misses a boundary refreshes on its next unit. Detectors
+order. An island that misses a boundary refreshes on its next unit.
+
+On the standard light engine, scheduled detector readings use the local skylight
+available just before the island runs block events. A light update published
+during piston movement cannot split that sample across two detector readings.
+This does not wait for outstanding light updates. Missing sky sections and
+unsupported light engines use live brightness, as do manual updates. Detectors
 outside island units, dimensions with positional sun angles and islands without
 a retained boundary sample use the wall-epoch gate. With
 `-Dfabrolia.landing=false` islands keep their own clocks and the boundary is a

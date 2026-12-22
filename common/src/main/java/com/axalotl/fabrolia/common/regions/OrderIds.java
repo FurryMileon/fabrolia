@@ -10,6 +10,7 @@ import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.attribute.EnvironmentAttributeSystem;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.lighting.DataLayerStorageMap;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.ticks.ScheduledTick;
 import org.slf4j.Logger;
@@ -122,7 +123,8 @@ public final class OrderIds {
         private OrderIdResolver.Unit unit;
         // On Main's clock: the game tick the unit ranks and reads detectors in, fixed at admission.
         private long unitTick;
-        private DetectorSky pistonSky;
+        // Unit-owned: the block entity pass can resume on a different worker.
+        private DataLayerStorageMap<?> detectorSky;
         private volatile boolean active;
         private volatile boolean parallel;
         private int phase;
@@ -446,7 +448,7 @@ public final class OrderIds {
             }
             state.admitted(unit);
         }
-        state.pistonSky = null;
+        state.detectorSky = null;
         state.phase = HEAD;
         state.active = true;
     }
@@ -532,7 +534,7 @@ public final class OrderIds {
 
     public static void endIslandBody(IslandRegistry.PIsland island) {
         IslandState state = state(island);
-        state.pistonSky = null;
+        state.detectorSky = null;
         state.active = false;
         state.parallel = false;
     }
@@ -549,6 +551,16 @@ public final class OrderIds {
         IslandState state = state(domain.owner);
         state.phase = phase;
         state.parallel = parallel;
+        if (phase == BLOCK_EVENTS && SLOT_DETECTORS) {
+            // Pin before any event, not just the source columns of a piston move.
+            // A new or previously inactive detector can be due off the 20-tick boundary.
+            ServerLevel level = domain.owner.level;
+            if (((LevelAccess) level).fabrolia$levelOrder().detector != null) {
+                state.detectorSky = DetectorSky.capture(level);
+            }
+        } else if (phase == TAIL) {
+            state.detectorSky = null;
+        }
     }
 
     /** A claimed member takes precedence if a coordinator helps another region. */
@@ -718,23 +730,12 @@ public final class OrderIds {
         }
     }
 
-    public static void beforePiston(ServerLevel level, java.util.List<BlockPos> moved) {
-        if (!LandingGate.DETECTORS || !MainClock.ENABLED) return;
-        var island = currentIsland(level);
-        if (island == null) return;
-        var state = state(island);
-        if (state.phase != BLOCK_EVENTS || state.unitTick % 20 != 0 || state.landing.detectorSeen == 0) return;
-        // Main can publish new skylight between a piston event and the detector pass.
-        // Reading that light now can fire the observer a full 20 ticks early.
-        if (state.pistonSky == null) state.pistonSky = DetectorSky.capture(level);
-        if (state.pistonSky != null) state.pistonSky.include(moved);
-    }
-
     public static int detectorBrightness(ServerLevel level, BlockPos pos, int live) {
         var island = currentIsland(level);
         if (island == null) return live;
         var state = state(island);
-        return state.phase == BLOCK_ENTITIES && state.pistonSky != null ? state.pistonSky.read(pos, live) : live;
+        if (state.phase != BLOCK_ENTITIES || state.detectorSky == null) return live;
+        return DetectorSky.read(state.detectorSky, DetectorSky.capture(level), pos, live);
     }
 
     public static long detectorEpoch(ServerLevel level) {

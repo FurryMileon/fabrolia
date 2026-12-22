@@ -245,7 +245,6 @@
     "world.DaylightDetectorBlockMixin",
     "orderid.BlockEntityCouplingMixin",
     "orderid.DaylightOrderMixin",
-    "orderid.PistonSkyOrderMixin",
     "orderid.SkyEngineAccessor",
     "orderid.SkyStorageAccessor",
     "orderid.DomainTickOrderMixin",
